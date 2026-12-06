@@ -27,6 +27,19 @@ interface GoogleDriveApiResponse {
 
 const STORAGE_KEY = 'gdrive_index_config';
 const CACHE_TTL_MS = 60 * 1000; // 1 minute in-memory cache
+const MAX_CACHE_ENTRIES = 50;
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+
+const GOOGLE_EXPORT_URLS: Record<string, (id: string) => string> = {
+  'application/vnd.google-apps.document': id =>
+    `https://docs.google.com/document/d/${id}/export?format=docx`,
+  'application/vnd.google-apps.spreadsheet': id =>
+    `https://docs.google.com/spreadsheets/d/${id}/export?format=xlsx`,
+  'application/vnd.google-apps.presentation': id =>
+    `https://docs.google.com/presentation/d/${id}/export?format=pptx`,
+  'application/vnd.google-apps.drawing': id =>
+    `https://docs.google.com/drawings/d/${id}/export/png`,
+};
 
 interface CacheEntry {
   items: DriveItem[];
@@ -35,17 +48,49 @@ interface CacheEntry {
 
 const folderCache = new Map<string, CacheEntry>();
 
-export function clearFolderCache(folderId?: string): void {
-  if (folderId) {
-    folderCache.delete(folderId);
-  } else {
-    folderCache.clear();
+function setCacheEntry(key: string, items: DriveItem[]): void {
+  if (folderCache.has(key)) {
+    folderCache.delete(key);
+  } else if (folderCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = folderCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      folderCache.delete(oldestKey);
+    }
   }
+  folderCache.set(key, { items, timestamp: Date.now() });
+}
+
+export function clearFolderCache(folderId?: string): void {
+  if (!folderId) {
+    folderCache.clear();
+    return;
+  }
+
+  const suffix = `:${folderId}`;
+  for (const key of folderCache.keys()) {
+    if (key.endsWith(suffix)) {
+      folderCache.delete(key);
+    }
+  }
+}
+
+export function normalizeFolderId(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return 'root';
+
+  const folderUrlMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderUrlMatch?.[1]) {
+    return folderUrlMatch[1];
+  }
+
+  return trimmed;
 }
 
 export function getStoredConfig(): DriveConfig {
   const envKey = import.meta.env.VITE_GDRIVE_API_KEY?.trim() || '';
-  const envRoot = import.meta.env.VITE_GDRIVE_ROOT_ID?.trim() || 'root';
+  const envRoot = normalizeFolderId(
+    import.meta.env.VITE_GDRIVE_ROOT_ID || 'root'
+  );
 
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -56,7 +101,7 @@ export function getStoredConfig(): DriveConfig {
           typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : envKey,
         rootFolderId:
           typeof parsed.rootFolderId === 'string' && parsed.rootFolderId.trim()
-            ? parsed.rootFolderId.trim()
+            ? normalizeFolderId(parsed.rootFolderId)
             : envRoot,
       };
     }
@@ -71,8 +116,30 @@ export function getStoredConfig(): DriveConfig {
 }
 
 export function saveStoredConfig(config: DriveConfig): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota or private-mode write errors
+  }
   clearFolderCache();
+}
+
+function resolveDownloadUrl(file: GoogleDriveApiFile): string | undefined {
+  if (file.mimeType === FOLDER_MIME) return undefined;
+
+  const exportUrlBuilder = GOOGLE_EXPORT_URLS[file.mimeType];
+  if (exportUrlBuilder) {
+    return exportUrlBuilder(file.id);
+  }
+
+  if (file.mimeType.startsWith('application/vnd.google-apps.')) {
+    return undefined;
+  }
+
+  return (
+    file.webContentLink ||
+    `https://drive.google.com/uc?id=${encodeURIComponent(file.id)}&export=download`
+  );
 }
 
 export async function fetchFolderContents(
@@ -86,45 +153,58 @@ export async function fetchFolderContents(
   if (!bypassCache) {
     const cached = folderCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      // Refresh LRU order on cache hit
+      folderCache.delete(cacheKey);
+      folderCache.set(cacheKey, cached);
       return cached.items;
     }
   }
 
   if (!config.apiKey) {
     const demoItems = getFallbackDemoItems(folderId);
-    folderCache.set(cacheKey, { items: demoItems, timestamp: Date.now() });
+    setCacheEntry(cacheKey, demoItems);
     return demoItems;
   }
 
-  const query = `'${folderId}' in parents and trashed = false`;
+  const safeFolderId = folderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const query = `'${safeFolderId}' in parents and trashed = false`;
   const fields =
-    'files(id, name, mimeType, size, modifiedTime, webContentLink, webViewLink)';
-  const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+    'nextPageToken, files(id, name, mimeType, size, modifiedTime, webContentLink, webViewLink)';
+  const baseUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
     query
   )}&fields=${encodeURIComponent(fields)}&orderBy=folder,name&key=${encodeURIComponent(
     config.apiKey
   )}&pageSize=1000`;
 
-  const res = await fetch(url, { signal });
+  const rawFiles: GoogleDriveApiFile[] = [];
+  let pageToken: string | undefined;
 
-  if (!res.ok) {
-    const errorData = (await res
-      .json()
-      .catch(() => ({}))) as GoogleDriveApiResponse;
-    const message =
-      errorData.error?.message ||
-      `Google Drive API error (${res.status}: ${res.statusText})`;
-    throw new Error(message);
-  }
+  do {
+    const url = pageToken
+      ? `${baseUrl}&pageToken=${encodeURIComponent(pageToken)}`
+      : baseUrl;
 
-  const data = (await res.json()) as GoogleDriveApiResponse;
-  const rawFiles = data.files || [];
+    const res = await fetch(url, { signal });
+
+    if (!res.ok) {
+      const errorData = (await res
+        .json()
+        .catch(() => ({}))) as GoogleDriveApiResponse;
+      const message =
+        errorData.error?.message ||
+        `Google Drive API error (${res.status}: ${res.statusText})`;
+      throw new Error(message);
+    }
+
+    const data = (await res.json()) as GoogleDriveApiResponse;
+    if (data.files?.length) {
+      rawFiles.push(...data.files);
+    }
+    pageToken = data.nextPageToken;
+  } while (pageToken && !signal?.aborted);
 
   const items: DriveItem[] = rawFiles.map(file => {
-    const isFolder = file.mimeType === 'application/vnd.google-apps.folder';
-    const directDownload =
-      file.webContentLink ||
-      `https://drive.google.com/uc?id=${file.id}&export=download`;
+    const isFolder = file.mimeType === FOLDER_MIME;
 
     return {
       id: file.id,
@@ -133,14 +213,14 @@ export async function fetchFolderContents(
       size: file.size ? parseInt(file.size, 10) : undefined,
       modifiedTime: file.modifiedTime || new Date().toISOString(),
       isFolder,
-      downloadUrl: isFolder ? undefined : directDownload,
+      downloadUrl: resolveDownloadUrl(file),
       webViewLink:
         file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`,
       iconType: getFileCategory(file.mimeType, file.name),
     };
   });
 
-  folderCache.set(cacheKey, { items, timestamp: Date.now() });
+  setCacheEntry(cacheKey, items);
   return items;
 }
 
@@ -235,7 +315,7 @@ function getFallbackDemoItems(folderId: string): DriveItem[] {
     {
       id: 'demo-docs',
       name: 'Engineering Documents',
-      mimeType: 'application/vnd.google-apps.folder',
+      mimeType: FOLDER_MIME,
       modifiedTime: '2026-02-20T10:00:00Z',
       isFolder: true,
       iconType: 'folder',
@@ -243,7 +323,7 @@ function getFallbackDemoItems(folderId: string): DriveItem[] {
     {
       id: 'demo-media',
       name: 'Media & Assets',
-      mimeType: 'application/vnd.google-apps.folder',
+      mimeType: FOLDER_MIME,
       modifiedTime: '2026-02-18T12:00:00Z',
       isFolder: true,
       iconType: 'folder',
@@ -257,7 +337,7 @@ function getFallbackDemoItems(folderId: string): DriveItem[] {
       isFolder: false,
       downloadUrl: createDemoDataUrl(
         'dataset-snapshots-2026.tar.gz',
-        'Gzip compressed dataset archive archive placeholder.'
+        'Gzip compressed dataset archive placeholder.'
       ),
       webViewLink: 'https://drive.google.com',
       iconType: 'archive',

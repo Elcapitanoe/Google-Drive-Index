@@ -2,6 +2,21 @@ import type { FileCategory } from './types';
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const;
 
+const DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+const DATETIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 export function formatBytes(bytes?: number): string {
   if (
     bytes === undefined ||
@@ -18,7 +33,7 @@ export function formatBytes(bytes?: number): string {
     Math.floor(Math.log(bytes) / Math.log(k)),
     BYTE_UNITS.length - 1
   );
-  const value = bytes / Math.pow(k, i);
+  const value = bytes / k ** i;
   const formatted =
     value >= 100 || i === 0 ? value.toFixed(0) : value.toFixed(1);
 
@@ -27,34 +42,42 @@ export function formatBytes(bytes?: number): string {
 
 export function formatDate(isoString: string): string {
   if (!isoString) return '-';
-  try {
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return '-';
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }).format(date);
-  } catch {
-    return '-';
-  }
+  const timestamp = Date.parse(isoString);
+  if (Number.isNaN(timestamp)) return '-';
+  return DATE_FORMATTER.format(timestamp);
 }
 
 export function formatDateTime(isoString: string): string {
   if (!isoString) return '-';
+  const timestamp = Date.parse(isoString);
+  if (Number.isNaN(timestamp)) return '-';
+  return DATETIME_FORMATTER.format(timestamp);
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy textarea fallback
+    }
+  }
+
   try {
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return '-';
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(date);
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
   } catch {
-    return '-';
+    return false;
   }
 }
 
@@ -176,27 +199,15 @@ export function getFileCategory(
   if (mimeType.startsWith('video/')) return 'video';
   if (mimeType.startsWith('audio/')) return 'audio';
 
-  if (
-    mimeType.includes('spreadsheet') ||
-    mimeType.includes('excel') ||
-    mimeType === 'application/vnd.google-apps.spreadsheet'
-  ) {
+  if (mimeType.includes('spreadsheet') || mimeType.includes('excel')) {
     return 'spreadsheet';
   }
 
-  if (
-    mimeType.includes('presentation') ||
-    mimeType.includes('powerpoint') ||
-    mimeType === 'application/vnd.google-apps.presentation'
-  ) {
+  if (mimeType.includes('presentation') || mimeType.includes('powerpoint')) {
     return 'presentation';
   }
 
-  if (
-    mimeType.includes('word') ||
-    mimeType.includes('document') ||
-    mimeType === 'application/vnd.google-apps.document'
-  ) {
+  if (mimeType.includes('word') || mimeType.includes('document')) {
     return 'document';
   }
 
@@ -209,9 +220,12 @@ export function getFileCategory(
     return 'archive';
   }
 
-  const ext = filename.split('.').pop()?.toLowerCase();
-  if (ext && EXTENSION_CATEGORIES[ext]) {
-    return EXTENSION_CATEGORIES[ext];
+  const lastDot = filename.lastIndexOf('.');
+  if (lastDot > 0 && lastDot < filename.length - 1) {
+    const ext = filename.slice(lastDot + 1).toLowerCase();
+    if (EXTENSION_CATEGORIES[ext]) {
+      return EXTENSION_CATEGORIES[ext];
+    }
   }
 
   return 'file';

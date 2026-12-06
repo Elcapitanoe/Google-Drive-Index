@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Settings, X, Key, FolderGit2, Trash2 } from 'lucide-react';
-import { DriveConfig, saveStoredConfig, clearFolderCache } from './api';
+import {
+  type DriveConfig,
+  normalizeFolderId,
+  saveStoredConfig,
+} from './api';
 
 interface SettingsModalProps {
   config: DriveConfig;
@@ -17,31 +21,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [apiKey, setApiKey] = useState(config.apiKey);
   const [rootFolderId, setRootFolderId] = useState(config.rootFolderId);
-  const modalRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (isOpen) {
-      setApiKey(config.apiKey);
-      setRootFolderId(config.rootFolderId);
-      inputRef.current?.focus();
+    if (!isOpen) return;
 
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
+    setApiKey(config.apiKey);
+    setRootFolderId(config.rootFolderId);
+    inputRef.current?.focus();
 
-      const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
-          onClose();
-        }
-      };
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
 
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        document.body.style.overflow = originalOverflow;
-        window.removeEventListener('keydown', handleKeyDown);
-      };
-    }
-  }, [isOpen, config, onClose]);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, config]);
 
   if (!isOpen) return null;
 
@@ -49,7 +54,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     e.preventDefault();
     const updated: DriveConfig = {
       apiKey: apiKey.trim(),
-      rootFolderId: rootFolderId.trim() || 'root',
+      rootFolderId: normalizeFolderId(rootFolderId),
     };
     saveStoredConfig(updated);
     onSave(updated);
@@ -59,13 +64,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleReset = () => {
     setApiKey('');
     setRootFolderId('root');
-    clearFolderCache();
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
       <div
-        ref={modalRef}
         className="modal-container"
         onClick={e => e.stopPropagation()}
         role="dialog"
@@ -139,9 +142,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
               <p className="field-hint">
-                Specific folder ID from Google Drive URL or leave
-                &quot;root&quot; for the drive root. The folder must have
-                sharing set to Anyone with the link.
+                Specific folder ID (or Drive folder URL) or leave &quot;root&quot;
+                for the drive root. The folder must have sharing set to Anyone
+                with the link.
               </p>
             </div>
           </div>

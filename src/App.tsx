@@ -36,7 +36,7 @@ import type {
   ThemeMode,
   FolderStats,
 } from './types';
-import { formatBytes, formatDate } from './utils';
+import { copyToClipboard, formatBytes, formatDate } from './utils';
 import {
   fetchFolderContents,
   getStoredConfig,
@@ -53,16 +53,23 @@ function getInitialTheme(): ThemeMode {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'dark' || saved === 'light') return saved;
-    if (
-      window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    ) {
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
       return 'dark';
     }
   } catch {
     // Fallback on error
   }
   return 'dark';
+}
+
+function handleActivationKey(
+  e: React.KeyboardEvent,
+  action: () => void
+): void {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    action();
+  }
 }
 
 export const App: React.FC = () => {
@@ -88,8 +95,8 @@ export const App: React.FC = () => {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
-  // Apply theme class to document element
   useEffect(() => {
     document.documentElement.classList.remove('theme-light', 'theme-dark');
     document.documentElement.classList.add(`theme-${theme}`);
@@ -100,15 +107,24 @@ export const App: React.FC = () => {
     }
   }, [theme]);
 
-  const toggleTheme = () => {
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const toggleTheme = useCallback(() => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
-  };
+  }, []);
+
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+  const closeFileDetails = useCallback(() => setSelectedFile(null), []);
 
   const loadFolder = useCallback(
     async (folderId: string, bypassCache = false) => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+      abortControllerRef.current?.abort();
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -130,11 +146,14 @@ export const App: React.FC = () => {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Failed to fetch directory contents.';
-        setError(message);
+        if (!controller.signal.aborted) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Failed to fetch directory contents.';
+          setItems([]);
+          setError(message);
+        }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -147,28 +166,26 @@ export const App: React.FC = () => {
   useEffect(() => {
     loadFolder(currentFolder.id);
     return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+      abortControllerRef.current?.abort();
     };
   }, [currentFolder.id, loadFolder]);
 
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isSettingsOpen || selectedFile) return;
+
       const activeEl = document.activeElement;
       const isInputActive =
         activeEl instanceof HTMLInputElement ||
         activeEl instanceof HTMLTextAreaElement ||
         activeEl?.getAttribute('contenteditable') === 'true';
 
-      if (e.key === '/' && !isInputActive && !isSettingsOpen && !selectedFile) {
+      if (e.key === '/' && !isInputActive) {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'Escape') {
-        if (searchTerm) {
-          setSearchTerm('');
-        }
+      } else if (e.key === 'Escape' && searchTerm) {
+        setSearchTerm('');
       }
     };
 
@@ -176,37 +193,48 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSettingsOpen, selectedFile, searchTerm]);
 
-  const handleNavigate = (folderId: string, folderName: string) => {
-    setBreadcrumbs(prev => [...prev, { id: folderId, name: folderName }]);
-    setSearchTerm('');
-  };
+  const handleNavigate = useCallback(
+    (folderId: string, folderName: string) => {
+      setBreadcrumbs(prev => [...prev, { id: folderId, name: folderName }]);
+      setSearchTerm('');
+    },
+    []
+  );
 
-  const handleBreadcrumbClick = (index: number) => {
+  const handleBreadcrumbClick = useCallback((index: number) => {
     setBreadcrumbs(prev => prev.slice(0, index + 1));
     setSearchTerm('');
-  };
+  }, []);
 
-  const toggleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
+  const toggleSort = useCallback((field: SortField) => {
+    setSortField(prevField => {
+      if (prevField === field) {
+        setSortOrder(prevOrder => (prevOrder === 'asc' ? 'desc' : 'asc'));
+        return prevField;
+      }
       setSortOrder('asc');
-    }
-  };
+      return field;
+    });
+  }, []);
 
-  const handleCopyLink = async (e: React.MouseEvent, item: DriveItem) => {
-    e.stopPropagation();
-    if (!item.downloadUrl) return;
+  const handleCopyLink = useCallback(
+    async (e: React.MouseEvent, item: DriveItem) => {
+      e.stopPropagation();
+      if (!item.downloadUrl) return;
 
-    try {
-      await navigator.clipboard.writeText(item.downloadUrl);
-      setCopiedId(item.id);
-      setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      // Fallback
-    }
-  };
+      if (await copyToClipboard(item.downloadUrl)) {
+        setCopiedId(item.id);
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopiedId(null);
+          copyTimerRef.current = null;
+        }, 2000);
+      }
+    },
+    []
+  );
 
   const stats: FolderStats = useMemo(() => {
     let folders = 0;
@@ -225,18 +253,12 @@ export const App: React.FC = () => {
     return { folders, files, totalBytes };
   }, [items]);
 
-  const displayedItems = useMemo(() => {
-    let list = [...items];
-    const q = searchTerm.trim().toLowerCase();
-
-    if (q) {
-      list = list.filter(i => i.name.toLowerCase().includes(q));
-    }
+  const sortedItems = useMemo(() => {
+    const list = [...items];
 
     list.sort((a, b) => {
       // Folders always pinned to top
-      if (a.isFolder && !b.isFolder) return -1;
-      if (!a.isFolder && b.isFolder) return 1;
+      if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
 
       let comparison = 0;
       if (sortField === 'name') {
@@ -245,20 +267,24 @@ export const App: React.FC = () => {
           sensitivity: 'base',
         });
       } else if (sortField === 'size') {
-        const sizeA = a.size || 0;
-        const sizeB = b.size || 0;
-        comparison = sizeA - sizeB;
+        comparison = (a.size || 0) - (b.size || 0);
       } else if (sortField === 'modifiedTime') {
-        comparison =
-          new Date(a.modifiedTime).getTime() -
-          new Date(b.modifiedTime).getTime();
+        const timeA = Date.parse(a.modifiedTime) || 0;
+        const timeB = Date.parse(b.modifiedTime) || 0;
+        comparison = timeA - timeB;
       }
 
       return sortOrder === 'asc' ? comparison : -comparison;
     });
 
     return list;
-  }, [items, searchTerm, sortField, sortOrder]);
+  }, [items, sortField, sortOrder]);
+
+  const displayedItems = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return sortedItems;
+    return sortedItems.filter(i => i.name.toLowerCase().includes(q));
+  }, [sortedItems, searchTerm]);
 
   const renderSortIndicator = (field: SortField) => {
     if (sortField !== field) {
@@ -496,6 +522,9 @@ export const App: React.FC = () => {
                     <th
                       className="col-name sortable-header"
                       onClick={() => toggleSort('name')}
+                      onKeyDown={e =>
+                        handleActivationKey(e, () => toggleSort('name'))
+                      }
                       role="button"
                       tabIndex={0}
                     >
@@ -507,6 +536,9 @@ export const App: React.FC = () => {
                     <th
                       className="col-size sortable-header"
                       onClick={() => toggleSort('size')}
+                      onKeyDown={e =>
+                        handleActivationKey(e, () => toggleSort('size'))
+                      }
                       role="button"
                       tabIndex={0}
                     >
@@ -518,6 +550,9 @@ export const App: React.FC = () => {
                     <th
                       className="col-date sortable-header"
                       onClick={() => toggleSort('modifiedTime')}
+                      onKeyDown={e =>
+                        handleActivationKey(e, () => toggleSort('modifiedTime'))
+                      }
                       role="button"
                       tabIndex={0}
                     >
@@ -530,166 +565,207 @@ export const App: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayedItems.map(item => (
-                    <tr
-                      key={item.id}
-                      className={`explorer-row ${item.isFolder ? 'folder-row' : 'file-row'}`}
-                      onClick={() => {
-                        if (item.isFolder) {
-                          handleNavigate(item.id, item.name);
-                        } else {
-                          setSelectedFile(item);
-                        }
-                      }}
-                    >
-                      <td className="col-name">
-                        <div className="file-identity-cell">
-                          <span className="file-icon-box" aria-hidden="true">
-                            <FileIcon type={item.iconType} size={16} />
-                          </span>
-                          <span className="file-primary-name" title={item.name}>
-                            {item.name}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="col-size font-mono">
-                        {formatBytes(item.size)}
-                      </td>
-                      <td className="col-date font-mono">
-                        {formatDate(item.modifiedTime)}
-                      </td>
-                      <td
-                        className="col-actions text-right"
-                        onClick={e => e.stopPropagation()}
+                  {displayedItems.map(item => {
+                    const openItem = () => {
+                      if (item.isFolder) {
+                        handleNavigate(item.id, item.name);
+                      } else {
+                        setSelectedFile(item);
+                      }
+                    };
+                    const isDataDownload =
+                      item.downloadUrl?.startsWith('data:') ?? false;
+
+                    return (
+                      <tr
+                        key={item.id}
+                        className={`explorer-row ${item.isFolder ? 'folder-row' : 'file-row'}`}
+                        onClick={openItem}
+                        onKeyDown={e => {
+                          if (e.target === e.currentTarget) {
+                            handleActivationKey(e, openItem);
+                          }
+                        }}
+                        tabIndex={0}
                       >
-                        <div className="row-actions-group">
-                          {!item.isFolder && item.downloadUrl && (
-                            <>
+                        <td className="col-name">
+                          <div className="file-identity-cell">
+                            <span className="file-icon-box" aria-hidden="true">
+                              <FileIcon type={item.iconType} size={16} />
+                            </span>
+                            <span
+                              className="file-primary-name"
+                              title={item.name}
+                            >
+                              {item.name}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="col-size font-mono">
+                          {formatBytes(item.size)}
+                        </td>
+                        <td className="col-date font-mono">
+                          {formatDate(item.modifiedTime)}
+                        </td>
+                        <td
+                          className="col-actions text-right"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="row-actions-group">
+                            {!item.isFolder && item.downloadUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="action-btn icon-only small-btn"
+                                  onClick={e => handleCopyLink(e, item)}
+                                  title={
+                                    copiedId === item.id
+                                      ? 'Link copied!'
+                                      : 'Copy download link'
+                                  }
+                                  aria-label="Copy download link"
+                                >
+                                  {copiedId === item.id ? (
+                                    <Check
+                                      size={13}
+                                      className="text-success"
+                                    />
+                                  ) : (
+                                    <Copy size={13} />
+                                  )}
+                                </button>
+                                <a
+                                  href={item.downloadUrl}
+                                  download={item.name}
+                                  target={isDataDownload ? undefined : '_blank'}
+                                  rel={
+                                    isDataDownload
+                                      ? undefined
+                                      : 'noopener noreferrer'
+                                  }
+                                  className="action-btn icon-only small-btn"
+                                  title="Download file"
+                                  aria-label="Download file"
+                                >
+                                  <Download size={13} />
+                                </a>
+                              </>
+                            )}
+                            {!item.isFolder && (
                               <button
                                 type="button"
                                 className="action-btn icon-only small-btn"
-                                onClick={e => handleCopyLink(e, item)}
-                                title={
-                                  copiedId === item.id
-                                    ? 'Link copied!'
-                                    : 'Copy download link'
-                                }
-                                aria-label="Copy download link"
+                                onClick={() => setSelectedFile(item)}
+                                title="Inspect file details"
+                                aria-label="Inspect file details"
                               >
-                                {copiedId === item.id ? (
-                                  <Check size={13} className="text-success" />
-                                ) : (
-                                  <Copy size={13} />
-                                )}
+                                <FileCode size={13} />
                               </button>
-                              <a
-                                href={item.downloadUrl}
-                                download={item.name}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="action-btn icon-only small-btn"
-                                title="Download file"
-                                aria-label="Download file"
+                            )}
+                            {item.isFolder && (
+                              <button
+                                type="button"
+                                className="action-btn text-btn compact folder-open-hint"
+                                onClick={() =>
+                                  handleNavigate(item.id, item.name)
+                                }
                               >
-                                <Download size={13} />
-                              </a>
-                            </>
-                          )}
-                          {!item.isFolder && (
-                            <button
-                              type="button"
-                              className="action-btn icon-only small-btn"
-                              onClick={() => setSelectedFile(item)}
-                              title="Inspect file details"
-                              aria-label="Inspect file details"
-                            >
-                              <FileCode size={13} />
-                            </button>
-                          )}
-                          {item.isFolder && (
-                            <button
-                              type="button"
-                              className="action-btn text-btn compact folder-open-hint"
-                              onClick={() => handleNavigate(item.id, item.name)}
-                            >
-                              <span>Open</span>
-                              <ChevronRight size={13} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                                <span>Open</span>
+                                <ChevronRight size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           ) : (
             <div className="explorer-grid">
-              {displayedItems.map(item => (
-                <div
-                  key={item.id}
-                  className={`grid-tile ${item.isFolder ? 'folder-tile' : 'file-tile'}`}
-                  onClick={() => {
-                    if (item.isFolder) {
-                      handleNavigate(item.id, item.name);
-                    } else {
-                      setSelectedFile(item);
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <div className="grid-tile-top">
-                    <div className="grid-tile-icon-box">
-                      <FileIcon type={item.iconType} size={20} />
-                    </div>
-                    <div
-                      className="grid-tile-quick-actions"
-                      onClick={e => e.stopPropagation()}
-                    >
-                      {!item.isFolder && item.downloadUrl && (
-                        <>
-                          <button
-                            type="button"
-                            className="action-btn icon-only micro-btn"
-                            onClick={e => handleCopyLink(e, item)}
-                            title={
-                              copiedId === item.id ? 'Link copied' : 'Copy link'
-                            }
-                          >
-                            {copiedId === item.id ? (
-                              <Check size={12} className="text-success" />
-                            ) : (
-                              <Copy size={12} />
-                            )}
-                          </button>
-                          <a
-                            href={item.downloadUrl}
-                            download={item.name}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="action-btn icon-only micro-btn"
-                            title="Download file"
-                          >
-                            <Download size={12} />
-                          </a>
-                        </>
-                      )}
-                    </div>
-                  </div>
+              {displayedItems.map(item => {
+                const openItem = () => {
+                  if (item.isFolder) {
+                    handleNavigate(item.id, item.name);
+                  } else {
+                    setSelectedFile(item);
+                  }
+                };
+                const isDataDownload =
+                  item.downloadUrl?.startsWith('data:') ?? false;
 
-                  <div className="grid-tile-body">
-                    <span className="grid-tile-title" title={item.name}>
-                      {item.name}
-                    </span>
-                  </div>
+                return (
+                  <div
+                    key={item.id}
+                    className={`grid-tile ${item.isFolder ? 'folder-tile' : 'file-tile'}`}
+                    onClick={openItem}
+                    onKeyDown={e => {
+                      if (e.target === e.currentTarget) {
+                        handleActivationKey(e, openItem);
+                      }
+                    }}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="grid-tile-top">
+                      <div className="grid-tile-icon-box">
+                        <FileIcon type={item.iconType} size={20} />
+                      </div>
+                      <div
+                        className="grid-tile-quick-actions"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        {!item.isFolder && item.downloadUrl && (
+                          <>
+                            <button
+                              type="button"
+                              className="action-btn icon-only micro-btn"
+                              onClick={e => handleCopyLink(e, item)}
+                              title={
+                                copiedId === item.id
+                                  ? 'Link copied'
+                                  : 'Copy link'
+                              }
+                            >
+                              {copiedId === item.id ? (
+                                <Check size={12} className="text-success" />
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                            </button>
+                            <a
+                              href={item.downloadUrl}
+                              download={item.name}
+                              target={isDataDownload ? undefined : '_blank'}
+                              rel={
+                                isDataDownload
+                                  ? undefined
+                                  : 'noopener noreferrer'
+                              }
+                              className="action-btn icon-only micro-btn"
+                              title="Download file"
+                            >
+                              <Download size={12} />
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    </div>
 
-                  <div className="grid-tile-footer font-mono">
-                    <span>{formatBytes(item.size)}</span>
-                    <span>{formatDate(item.modifiedTime)}</span>
+                    <div className="grid-tile-body">
+                      <span className="grid-tile-title" title={item.name}>
+                        {item.name}
+                      </span>
+                    </div>
+
+                    <div className="grid-tile-footer font-mono">
+                      <span>{formatBytes(item.size)}</span>
+                      <span>{formatDate(item.modifiedTime)}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -724,7 +800,7 @@ export const App: React.FC = () => {
       <SettingsModal
         config={config}
         isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
+        onClose={closeSettings}
         onSave={newCfg => {
           setConfig(newCfg);
           setBreadcrumbs([
@@ -737,7 +813,7 @@ export const App: React.FC = () => {
       <FileDetailsModal
         item={selectedFile}
         isOpen={selectedFile !== null}
-        onClose={() => setSelectedFile(null)}
+        onClose={closeFileDetails}
       />
 
       {/* Footer */}

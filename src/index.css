@@ -606,8 +606,10 @@ pre,
   transition: color 0.15s ease;
 }
 
-.sortable-header:hover {
+.sortable-header:hover,
+.sortable-header:focus-visible {
   color: var(--color-text-primary);
+  outline: none;
 }
 
 .header-cell-inner {
@@ -637,8 +639,10 @@ pre,
   transition: background-color 0.12s ease;
 }
 
-.explorer-row:hover {
+.explorer-row:hover,
+.explorer-row:focus-visible {
   background-color: var(--color-bg-hover);
+  outline: none;
 }
 
 .col-name {
@@ -733,10 +737,12 @@ pre,
     transform 0.12s ease;
 }
 
-.grid-tile:hover {
+.grid-tile:hover,
+.grid-tile:focus-visible {
   border-color: var(--color-border-highlight);
   background-color: var(--color-bg-hover);
   transform: translateY(-1px);
+  outline: none;
 }
 
 .grid-tile-top {
@@ -1090,6 +1096,7 @@ pre,
 }
 
 .truncate {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

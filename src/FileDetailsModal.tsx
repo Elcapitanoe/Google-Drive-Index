@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Download,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { DriveItem } from './types';
 import { FileIcon } from './FileIcon';
-import { formatBytes, formatDateTime } from './utils';
+import { copyToClipboard, formatBytes, formatDateTime } from './utils';
 
 interface FileDetailsModalProps {
   item: DriveItem | null;
@@ -27,51 +27,71 @@ export const FileDetailsModal: React.FC<FileDetailsModalProps> = ({
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const linkTimerRef = useRef<number | null>(null);
+  const idTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (isOpen) {
-      setCopiedLink(false);
-      setCopiedId(false);
+    if (!isOpen) return;
 
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
+    setCopiedLink(false);
+    setCopiedId(false);
 
-      const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
-          onClose();
-        }
-      };
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
 
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        document.body.style.overflow = originalOverflow;
-        window.removeEventListener('keydown', handleKeyDown);
-      };
-    }
-  }, [isOpen, onClose]);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      if (linkTimerRef.current !== null) {
+        window.clearTimeout(linkTimerRef.current);
+        linkTimerRef.current = null;
+      }
+      if (idTimerRef.current !== null) {
+        window.clearTimeout(idTimerRef.current);
+        idTimerRef.current = null;
+      }
+    };
+  }, [isOpen, item?.id]);
 
   if (!isOpen || !item) return null;
 
   const handleCopyLink = async () => {
     if (!item.downloadUrl) return;
-    try {
-      await navigator.clipboard.writeText(item.downloadUrl);
+    if (await copyToClipboard(item.downloadUrl)) {
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Fallback
+      if (linkTimerRef.current !== null) {
+        window.clearTimeout(linkTimerRef.current);
+      }
+      linkTimerRef.current = window.setTimeout(() => {
+        setCopiedLink(false);
+        linkTimerRef.current = null;
+      }, 2000);
     }
   };
 
   const handleCopyId = async () => {
-    try {
-      await navigator.clipboard.writeText(item.id);
+    if (await copyToClipboard(item.id)) {
       setCopiedId(true);
-      setTimeout(() => setCopiedId(false), 2000);
-    } catch {
-      // Fallback
+      if (idTimerRef.current !== null) {
+        window.clearTimeout(idTimerRef.current);
+      }
+      idTimerRef.current = window.setTimeout(() => {
+        setCopiedId(false);
+        idTimerRef.current = null;
+      }, 2000);
     }
   };
+
+  const isDataDownload = item.downloadUrl?.startsWith('data:') ?? false;
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
@@ -198,8 +218,8 @@ export const FileDetailsModal: React.FC<FileDetailsModalProps> = ({
             <a
               href={item.downloadUrl}
               download={item.name}
-              target="_blank"
-              rel="noopener noreferrer"
+              target={isDataDownload ? undefined : '_blank'}
+              rel={isDataDownload ? undefined : 'noopener noreferrer'}
               className="action-btn primary-btn"
             >
               <Download size={14} />
