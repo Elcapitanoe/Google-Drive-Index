@@ -1,9 +1,12 @@
 import React, {
+  Suspense,
+  lazy,
   useState,
   useEffect,
   useMemo,
   useRef,
   useCallback,
+  useDeferredValue,
 } from 'react';
 import {
   HardDrive,
@@ -44,8 +47,9 @@ import {
   type DriveConfig,
 } from './api';
 import { FileIcon } from './FileIcon';
-import { SettingsModal } from './SettingsModal';
-import { FileDetailsModal } from './FileDetailsModal';
+
+const SettingsModal = lazy(() => import('./SettingsModal'));
+const FileDetailsModal = lazy(() => import('./FileDetailsModal'));
 
 const THEME_STORAGE_KEY = 'gdrive_theme_preference';
 
@@ -57,7 +61,7 @@ function getInitialTheme(): ThemeMode {
       return 'dark';
     }
   } catch {
-    // Fallback on error
+    return 'dark';
   }
   return 'dark';
 }
@@ -88,6 +92,7 @@ export const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
@@ -103,7 +108,7 @@ export const App: React.FC = () => {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
-      // Ignored
+      return;
     }
   }, [theme]);
 
@@ -170,7 +175,6 @@ export const App: React.FC = () => {
     };
   }, [currentFolder.id, loadFolder]);
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isSettingsOpen || selectedFile) return;
@@ -257,7 +261,6 @@ export const App: React.FC = () => {
     const list = [...items];
 
     list.sort((a, b) => {
-      // Folders always pinned to top
       if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
 
       let comparison = 0;
@@ -281,10 +284,10 @@ export const App: React.FC = () => {
   }, [items, sortField, sortOrder]);
 
   const displayedItems = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = deferredSearchTerm.trim().toLowerCase();
     if (!q) return sortedItems;
     return sortedItems.filter(i => i.name.toLowerCase().includes(q));
-  }, [sortedItems, searchTerm]);
+  }, [sortedItems, deferredSearchTerm]);
 
   const renderSortIndicator = (field: SortField) => {
     if (sortField !== field) {
@@ -299,7 +302,6 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-layout">
-      {/* Header */}
       <header className="app-header">
         <div className="header-container">
           <div className="brand-group">
@@ -349,9 +351,7 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Content Area */}
       <main className="app-main">
-        {/* Environment Notices */}
         {!config.apiKey && (
           <aside className="notice-banner info-banner" role="status">
             <div className="notice-content">
@@ -393,7 +393,6 @@ export const App: React.FC = () => {
           </aside>
         )}
 
-        {/* Toolbar: Breadcrumbs, Search, View Controls */}
         <section className="app-toolbar" aria-label="Directory Toolbar">
           <nav className="breadcrumb-nav" aria-label="Breadcrumb hierarchy">
             {breadcrumbs.map((crumb, idx) => {
@@ -483,7 +482,6 @@ export const App: React.FC = () => {
           </div>
         </section>
 
-        {/* File Explorer Container */}
         <section className="explorer-card" aria-label="File Explorer">
           {loading ? (
             <div className="state-placeholder">
@@ -769,7 +767,6 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Directory Summary / Status Bar */}
           {!loading && displayedItems.length > 0 && (
             <div className="explorer-status-bar font-mono">
               <div className="status-bar-left">
@@ -796,27 +793,29 @@ export const App: React.FC = () => {
         </section>
       </main>
 
-      {/* Settings Modal */}
-      <SettingsModal
-        config={config}
-        isOpen={isSettingsOpen}
-        onClose={closeSettings}
-        onSave={newCfg => {
-          setConfig(newCfg);
-          setBreadcrumbs([
-            { id: newCfg.rootFolderId || 'root', name: 'Drive' },
-          ]);
-        }}
-      />
+      <Suspense fallback={null}>
+        {isSettingsOpen && (
+          <SettingsModal
+            config={config}
+            isOpen={isSettingsOpen}
+            onClose={closeSettings}
+            onSave={newCfg => {
+              setConfig(newCfg);
+              setBreadcrumbs([
+                { id: newCfg.rootFolderId || 'root', name: 'Drive' },
+              ]);
+            }}
+          />
+        )}
+        {selectedFile && (
+          <FileDetailsModal
+            item={selectedFile}
+            isOpen={selectedFile !== null}
+            onClose={closeFileDetails}
+          />
+        )}
+      </Suspense>
 
-      {/* File Details Modal */}
-      <FileDetailsModal
-        item={selectedFile}
-        isOpen={selectedFile !== null}
-        onClose={closeFileDetails}
-      />
-
-      {/* Footer */}
       <footer className="app-footer font-mono">
         <div className="footer-container">
           <span>Google Drive Index</span>

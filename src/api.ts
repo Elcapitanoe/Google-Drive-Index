@@ -26,7 +26,7 @@ interface GoogleDriveApiResponse {
 }
 
 const STORAGE_KEY = 'gdrive_index_config';
-const CACHE_TTL_MS = 60 * 1000; // 1 minute in-memory cache
+const CACHE_TTL_MS = 60 * 1000;
 const MAX_CACHE_ENTRIES = 50;
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -95,7 +95,7 @@ export function getStoredConfig(): DriveConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(raw) as Partial<DriveConfig>;
       return {
         apiKey:
           typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : envKey,
@@ -106,7 +106,10 @@ export function getStoredConfig(): DriveConfig {
       };
     }
   } catch {
-    // Fall back to environment configuration on storage error
+    return {
+      apiKey: envKey,
+      rootFolderId: envRoot,
+    };
   }
 
   return {
@@ -119,7 +122,8 @@ export function saveStoredConfig(config: DriveConfig): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   } catch {
-    // Ignore storage quota or private-mode write errors
+    clearFolderCache();
+    return;
   }
   clearFolderCache();
 }
@@ -153,7 +157,6 @@ export async function fetchFolderContents(
   if (!bypassCache) {
     const cached = folderCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-      // Refresh LRU order on cache hit
       folderCache.delete(cacheKey);
       folderCache.set(cacheKey, cached);
       return cached.items;

@@ -5,6 +5,7 @@ import {
   normalizeFolderId,
   saveStoredConfig,
 } from './api';
+import { useModal } from './useModal';
 
 interface SettingsModalProps {
   config: DriveConfig;
@@ -22,30 +23,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKey, setApiKey] = useState(config.apiKey);
   const [rootFolderId, setRootFolderId] = useState(config.rootFolderId);
   const inputRef = useRef<HTMLInputElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  useModal(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
-
     setApiKey(config.apiKey);
     setRootFolderId(config.rootFolderId);
     inputRef.current?.focus();
-
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
   }, [isOpen, config]);
 
   if (!isOpen) return null;
@@ -177,3 +162,5 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     </div>
   );
 };
+
+export default SettingsModal;

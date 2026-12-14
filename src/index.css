@@ -1,8 +1,3 @@
-/* ==========================================================================
-   Google Drive Index - Design System & Stylesheet (2026 Edition)
-   Crafted with precision, zero-overhead CSS, and pixel-perfect responsiveness.
-   ========================================================================== */
-
 :root,
 html.theme-dark {
   --color-bg-canvas: #090b10;
@@ -72,10 +67,6 @@ html.theme-light {
   --modal-backdrop-bg: rgba(15, 23, 42, 0.5);
 }
 
-/* ==========================================================================
-   CSS Reset & Global Defaults
-   ========================================================================== */
-
 *,
 *::before,
 *::after {
@@ -144,17 +135,12 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
-/* ==========================================================================
-   Main Application Layout
-   ========================================================================== */
-
 .app-layout {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
 
-/* Header */
 .app-header {
   position: sticky;
   top: 0;
@@ -231,10 +217,6 @@ pre,
   gap: 0.5rem;
   flex-shrink: 0;
 }
-
-/* ==========================================================================
-   Buttons & Interactive Elements
-   ========================================================================== */
 
 .action-btn {
   display: inline-flex;
@@ -333,10 +315,6 @@ pre,
   font-size: 0.75rem;
 }
 
-/* ==========================================================================
-   Main Body Wrapper
-   ========================================================================== */
-
 .app-main {
   flex: 1;
   max-width: 1280px;
@@ -347,10 +325,6 @@ pre,
   flex-direction: column;
   gap: 1rem;
 }
-
-/* ==========================================================================
-   Notice Banners
-   ========================================================================== */
 
 .notice-banner {
   padding: 0.625rem 0.875rem;
@@ -398,10 +372,6 @@ pre,
   border: 1px solid rgba(248, 113, 113, 0.25);
   color: var(--color-danger);
 }
-
-/* ==========================================================================
-   Toolbar (Breadcrumbs, Search, View Toggle)
-   ========================================================================== */
 
 .app-toolbar {
   display: flex;
@@ -561,10 +531,6 @@ pre,
   box-shadow: var(--shadow-sm);
 }
 
-/* ==========================================================================
-   Explorer Card Container
-   ========================================================================== */
-
 .explorer-card {
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border-subtle);
@@ -575,7 +541,6 @@ pre,
   flex-direction: column;
 }
 
-/* Table View */
 .table-responsive-wrapper {
   width: 100%;
   overflow-x: auto;
@@ -584,7 +549,6 @@ pre,
 
 .explorer-table {
   width: 100%;
-  min-width: 540px;
   border-collapse: collapse;
   text-align: left;
 }
@@ -651,14 +615,17 @@ pre,
 
 .col-size {
   width: 110px;
+  white-space: nowrap;
 }
 
 .col-date {
   width: 130px;
+  white-space: nowrap;
 }
 
 .col-actions {
   width: 120px;
+  white-space: nowrap;
 }
 
 .text-right {
@@ -685,7 +652,8 @@ pre,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 500px;
+  min-width: 0;
+  flex: 1;
 }
 
 .folder-row .file-primary-name {
@@ -710,10 +678,6 @@ pre,
 .folder-row:hover .folder-open-hint {
   color: var(--color-accent);
 }
-
-/* ==========================================================================
-   Grid View
-   ========================================================================== */
 
 .explorer-grid {
   display: grid;
@@ -787,7 +751,6 @@ pre,
   padding-top: 0.4375rem;
 }
 
-/* File Icon Color Mapping */
 .icon-type-folder {
   color: #38bdf8;
 }
@@ -822,10 +785,6 @@ pre,
   color: #94a3b8;
 }
 
-/* ==========================================================================
-   State Placeholders (Loading / Empty)
-   ========================================================================== */
-
 .state-placeholder {
   padding: 4rem 1.5rem;
   display: flex;
@@ -854,10 +813,6 @@ pre,
   max-width: 360px;
 }
 
-/* ==========================================================================
-   Directory Summary Status Bar
-   ========================================================================== */
-
 .explorer-status-bar {
   padding: 0.5625rem 1rem;
   border-top: 1px solid var(--color-border-subtle);
@@ -882,10 +837,6 @@ pre,
   opacity: 0.4;
 }
 
-/* ==========================================================================
-   Modal Dialogs (Settings & File Details)
-   ========================================================================== */
-
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -906,6 +857,7 @@ pre,
   border-radius: 8px;
   max-width: 480px;
   width: 100%;
+  max-height: 90dvh;
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
@@ -924,6 +876,7 @@ pre,
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  flex-shrink: 0;
 }
 
 .modal-title-wrap {
@@ -965,11 +918,19 @@ pre,
   text-overflow: ellipsis;
 }
 
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .modal-body {
   padding: 1.125rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  overflow-y: auto;
 }
 
 .modal-footer {
@@ -981,6 +942,7 @@ pre,
   justify-content: space-between;
   gap: 0.5rem;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .modal-footer-actions {
@@ -990,7 +952,6 @@ pre,
   margin-left: auto;
 }
 
-/* Form Styles */
 .field-group {
   display: flex;
   flex-direction: column;
@@ -1046,7 +1007,6 @@ pre,
   line-height: 1.4;
 }
 
-/* File Details Grid */
 .details-grid {
   display: flex;
   flex-direction: column;
@@ -1106,13 +1066,9 @@ pre,
   font-size: 0.75rem;
 }
 
-/* ==========================================================================
-   Footer
-   ========================================================================== */
-
 .app-footer {
   border-top: 1px solid var(--color-border-subtle);
-  padding: 0.875rem 1.25rem;
+  padding: 0.875rem 1.25rem calc(0.875rem + env(safe-area-inset-bottom));
   margin-top: auto;
   background-color: var(--color-bg-surface);
 }
@@ -1133,10 +1089,6 @@ pre,
 .footer-divider {
   opacity: 0.4;
 }
-
-/* ==========================================================================
-   Animations & Utility Classes
-   ========================================================================== */
 
 .animate-spin {
   animation: spin 0.8s linear infinite;
@@ -1187,9 +1139,32 @@ pre,
   margin-top: 0.5rem;
 }
 
-/* ==========================================================================
-   Responsive Adaptations
-   ========================================================================== */
+@media (pointer: coarse) {
+  .action-btn.small-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .action-btn.micro-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .switch-option {
+    width: 34px;
+    height: 30px;
+  }
+}
+
+@media (max-width: 900px) {
+  .col-date {
+    width: 112px;
+  }
+
+  .col-size {
+    width: 92px;
+  }
+}
 
 @media (max-width: 768px) {
   .app-main {
@@ -1219,10 +1194,6 @@ pre,
     max-width: none;
   }
 
-  .file-primary-name {
-    max-width: 200px;
-  }
-
   .modal-footer {
     flex-direction: column-reverse;
     align-items: stretch;
@@ -1239,6 +1210,34 @@ pre,
   }
 }
 
+@media (max-width: 640px) {
+  .notice-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .explorer-table {
+    table-layout: fixed;
+  }
+
+  .explorer-table th,
+  .explorer-table td {
+    padding: 0.625rem 0.625rem;
+  }
+
+  .col-date {
+    display: none;
+  }
+
+  .col-size {
+    width: 74px;
+  }
+
+  .col-actions {
+    width: 104px;
+  }
+}
+
 @media (max-width: 480px) {
   html {
     font-size: 13.5px;
@@ -1248,12 +1247,10 @@ pre,
     display: none;
   }
 
-  .col-date {
-    display: none;
-  }
-
-  .file-primary-name {
-    max-width: 150px;
+  .explorer-grid {
+    grid-template-columns: 1fr;
+    padding: 0.75rem;
+    gap: 0.625rem;
   }
 
   .modal-backdrop {
@@ -1261,7 +1258,6 @@ pre,
   }
 }
 
-/* Reduced Motion Support */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

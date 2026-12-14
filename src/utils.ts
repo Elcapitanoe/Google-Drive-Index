@@ -60,10 +60,14 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // Fall through to legacy textarea fallback
+      return legacyCopy(text);
     }
   }
 
+  return legacyCopy(text);
+}
+
+function legacyCopy(text: string): boolean {
   try {
     const textarea = document.createElement('textarea');
     textarea.value = text;
@@ -82,7 +86,6 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 const EXTENSION_CATEGORIES: Record<string, FileCategory> = {
-  // Documents
   pdf: 'pdf',
   doc: 'document',
   docx: 'document',
@@ -90,22 +93,16 @@ const EXTENSION_CATEGORIES: Record<string, FileCategory> = {
   rtf: 'document',
   odt: 'document',
   pages: 'document',
-
-  // Spreadsheets
   xls: 'spreadsheet',
   xlsx: 'spreadsheet',
   csv: 'spreadsheet',
   tsv: 'spreadsheet',
   ods: 'spreadsheet',
   numbers: 'spreadsheet',
-
-  // Presentations
   ppt: 'presentation',
   pptx: 'presentation',
   odp: 'presentation',
   key: 'presentation',
-
-  // Archives
   zip: 'archive',
   tar: 'archive',
   gz: 'archive',
@@ -115,8 +112,6 @@ const EXTENSION_CATEGORIES: Record<string, FileCategory> = {
   rar: 'archive',
   '7z': 'archive',
   iso: 'archive',
-
-  // Images
   png: 'image',
   jpg: 'image',
   jpeg: 'image',
@@ -127,24 +122,18 @@ const EXTENSION_CATEGORIES: Record<string, FileCategory> = {
   ico: 'image',
   bmp: 'image',
   tiff: 'image',
-
-  // Audio
   mp3: 'audio',
   wav: 'audio',
   flac: 'audio',
   aac: 'audio',
   ogg: 'audio',
   m4a: 'audio',
-
-  // Video
   mp4: 'video',
   mkv: 'video',
   mov: 'video',
   avi: 'video',
   webm: 'video',
   wmv: 'video',
-
-  // Code & Markup
   js: 'code',
   mjs: 'code',
   cjs: 'code',

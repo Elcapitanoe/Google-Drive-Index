@@ -13,6 +13,7 @@ import {
 import type { DriveItem } from './types';
 import { FileIcon } from './FileIcon';
 import { copyToClipboard, formatBytes, formatDateTime } from './utils';
+import { useModal } from './useModal';
 
 interface FileDetailsModalProps {
   item: DriveItem | null;
@@ -29,8 +30,8 @@ export const FileDetailsModal: React.FC<FileDetailsModalProps> = ({
   const [copiedId, setCopiedId] = useState(false);
   const linkTimerRef = useRef<number | null>(null);
   const idTimerRef = useRef<number | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  useModal(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -38,19 +39,7 @@ export const FileDetailsModal: React.FC<FileDetailsModalProps> = ({
     setCopiedLink(false);
     setCopiedId(false);
 
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = originalOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
       if (linkTimerRef.current !== null) {
         window.clearTimeout(linkTimerRef.current);
         linkTimerRef.current = null;
@@ -231,3 +220,5 @@ export const FileDetailsModal: React.FC<FileDetailsModalProps> = ({
     </div>
   );
 };
+
+export default FileDetailsModal;
